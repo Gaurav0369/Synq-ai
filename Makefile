@@ -45,8 +45,7 @@ llm-cache-flush:
 
 secret-scan:
 	@echo "Scanning tracked files for secrets..."
-	@! grep -r -E "sk-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|sk-dhWR" --include="*.py" --include="*.md" --include="*.json" meridian/ tests/ 2>&1 | grep -v ".pyc" || (echo "secret-scan: no tracked secrets found (OK)"; exit 0)
-	@grep -r -E "sk-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}" --include="*.py" --include="*.md" meridian/ tests/ 2>&1 | head && echo "secret-scan: FAILED tracked secrets found" && exit 1 || echo "secret-scan: OK"
+	@if grep -r -q -E "gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" --include="*.py" --include="*.md" meridian/ tests/ 2>&1; then echo "secret-scan: FAILED tracked secrets found"; grep -r -E "gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" --include="*.py" --include="*.md" meridian/ tests/ 2>&1 | head; exit 1; else echo "secret-scan: OK no tracked secrets"; fi
 
 clean:
 	rm -rf outputs audit state
