@@ -27,7 +27,11 @@ class TestTracerWorkOrder(unittest.TestCase):
                                    "vehicle_reg", "created_at", "citations"})
         self.assertEqual(wo["ticket_id"], "TKT-0027")  # first valid, file order
         self.assertEqual(wo["work_order_id"], "WO-TKT-0027")
-        self.assertEqual(wo["citations"], ["candidate_bundle/tickets.json#TKT-0027"])
+        self.assertEqual(wo["vehicle_reg"], "UP40IM3144")  # fleet-master stored form (MF-037)
+        self.assertEqual(set(wo["citations"]), {
+            "candidate_bundle/tickets.json#TKT-0027",
+            "candidate_bundle/fleet_master.csv#MF-037",
+        })
 
     def test_exactly_one_work_order_despite_duplicates(self):
         with tempfile.TemporaryDirectory() as td:
