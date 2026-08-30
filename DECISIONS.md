@@ -102,3 +102,90 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** one extra prompt type in `llm.py`; verification-before-adoption is mandatory so a hallucinated shape cannot over-mask or under-mask the pipeline.
 - **Future:** fold verified shapes back into `PII_PATTERNS` as data.
 
+---
+
+# Rulebook — R1..R9 + constants (source-verified 2026-08-30)
+
+> Every rule in `rules.py` / `select.py` is anchored below to the **exact source line** in `candidate_bundle/` (file:line) with the verbatim quote that justifies it, the encoding decisions where the source is ambiguous, and the module/function that implements + tests it. This is the citation table that `explain` and the audit trail draw from.
+
+## R1 — Winter BS6 gate on Delhi NCR routes
+- **Encoded:** Oct–Feb + destination touches Delhi NCR → BS4 blocked (BS6 only).
+- **Source:** `dispatcher_interview.txt:14` — *"October to February, no BS4 vehicle goes on any Delhi NCR route. Any route that touches Delhi, Gurgaon, Faridabad, Noida … BS6 only on Delhi routes in winter, I don't care if the BS4 truck is parked twenty meters from the loading dock."*
+- **Encoding decisions:** months `{1,2,10,11,12}`; **Ghaziabad is our own addition** to the NCR belt — the transcript names only Delhi/Gurgaon/Faridabad/Noida, we include it as the broader winter GRAP belt (documented assumption). Verdict applies per-route (destination touch), not per-carrier.
+- **Implements:** `rules.r1_bs6_gate` · tests `TestR1WinterBs6`.
+
+## R2 — Hill-route rule (Rudrapur / Nainital side, Nov–Feb)
+- **Encoded:** Nov–Feb + destination in {Rudrapur, Nainital} → require `engine_heater == Yes` AND no brake work within 30 days. Either violated → BLOCKED.
+- **Source:** `dispatcher_interview.txt:18` — *"Rudrapur, and anything going up toward Nainital side from there. November to February, two rules. The vehicle must have an engine heater … I never send a vehicle on a hill route if it has had any brake work in the last thirty days. Any brake work. Pad, drum, anything … Thirty days of flat running first, then hills."*
+- **Encoding decisions:** months `{1,2,11,12}`; any `brake_work` note (pad & drum both); the 30-day window is **inclusive** (≤30 blocked, 31 allowed) — locked by the 29-vs-31 boundary test.
+- **Implements:** `rules.r2_hill_route` · tests `TestR2Hill` (incl. `test_brake_boundary_29_vs_31_days`).
+
+## R3 — Grounded: overdue service does not move
+- **Encoded:** days since last service > 90 (interval) + 30 (grace) → `GROUNDED`, no exceptions; no service history → `UNKNOWN`.
+- **Source:** `dispatcher_interview.txt:38` — *"any vehicle that is more than 30 days past its due service date is grounded. It does not move, I don't care what the emergency is. An overdue truck sent on an emergency becomes the next emergency."*
+- **Encoding decisions:** the *service interval* is grounded in `emails/thread_22_internal_odoconflict.txt:6` — *"Service can wait till next quarter."* ⇒ quarterly ≈ **90 days** (our reading of "quarter", documented). The grace is the transcript's "more than 30 days past [due]" ⇒ **strict `>`**, not `≥` (120 days = OK, 121 = grounded; boundary-locked).
+- **Implements:** `rules.r3_grounded` · tests `TestR3Grounded`. **Phase-G note:** with no history we currently pass (`UNKNOWN` permissive); tightening history-less candidates into refuse-able is Phase G's job.
+
+## R4 — Guddu's jugaad: 7-day clock and home-region lock
+- **Encoded:** an open jugaad note ⇒ vehicle may not leave its home hub until +7 days pass (deadline inclusive; day 9 free). Off-route dispatch while locked → `BLOCKED_LONG_DISTANCE`; dispatch within home region → `ALLOWED_HOME`.
+- **Source:** `dispatcher_interview.txt:42` — *"every jugaad of his is a seven day clock. Whatever he patched must get a permanent repair within seven days, and until then that vehicle does not leave its home region … Seven days. Write it in red."*
+- **Encoding decisions:** jugaad detected from `jugaad_open` note labels; we treat "permanent fix" via deadline semantics (a later non-jugaad note is not yet parsed as the fix — documented Phase-G refinement if needed). `+7` counted inclusively from patch date.
+- **Implements:** `enrich.jugaad_locked` + `rules.r4_jugaad` · tests `TestR4Jugaad` + `test_synthetic_timeline`.
+
+## R5 — Replacement selection: within 50 km the origin hub sends
+- **Encoded:** `km_from_origin_hub <= 50` ⇒ pool restricted to the **origin hub** (the transcript's "overrides the obvious choice" — the software's nearest-hub instinct is wrong inside the window); `> 50` ⇒ nearest hub with an eligible vehicle. Deterministic tie-break by lowest `vehicle_id`; explicit `NO_CANDIDATE` on an empty pool.
+- **Sources:** `dispatcher_interview.txt:36` — *"If a vehicle breaks down within 50 kilometers of its origin hub, the replacement comes from the origin hub. Always. People think nearest hub, and the software will also say nearest hub. Wrong. The nearest-hub trucks, especially at the smaller hubs, I keep those free for premium client dispatches … Within 50 km, origin hub sends. Beyond 50 km, then yes, nearest hub with an eligible vehicle."* Eligibility def, `dispatcher_interview.txt:38` — *"eligible means eligible. Available, correct BS stage for the route and season …, no brake work in 30 days if it is going to hills, and not overdue on service."*
+- **Encoding decisions:** eligibility stack = Active + R1 + R2 (hills) + R3 + R4 + Orion floor + assigned-exclusion + never the incident vehicle. Hub distances are a documented approximation **data table** (`HUB_DISTANCES`), honest for candidate ordering only.
+- **Implements:** `select.select_replacement` / `select.eligibility` · tests `tests/test_select.py`.
+
+## R6 — Shakti is a 36-hour client
+- **Encoded:** client == "Shakti Cement" ⇒ plan to 36 h regardless of the 48-h contract line.
+- **Sources:** `dispatcher_interview.txt:22` — *"Shakti Cement's contract says 48 hour delivery window. Forget the contract … in my head Shakti is a 36 hour client. Plan everything to 36."*; in writing at `emails/thread_01_shakti_sla.txt:8` and `thread_02_shakti_sla.txt:8` — *"our working window is 36 hours door to door … The 48 hour line in the contract is legacy language."*
+- **Implements:** `rules.r6_shakti_sla` · tests `TestClientRules::test_shakti_36h_not_48`.
+
+## R7 — Vertex: 18:00 gate ⇒ scheduled morning delivery
+- **Encoded:** client == "Vertex Retail" and ETA ≥ 18:00 ⇒ `SCHEDULED_MORNING` (hold at last halt, deliver 08:00, never "failed"); ETA < 18:00 ⇒ `SAME_DAY`.
+- **Sources:** `dispatcher_interview.txt:24` — *"their warehouse at Ludhiana stops accepting after 6 pm. Not 6:15 … Hold it at the last halt, deliver next morning at 8 … it is never marked as a failed delivery. It is a scheduled morning delivery."*; in writing at `emails/thread_09_vertex_gate.txt:8` / `thread_10_vertex_gate.txt:8` — *"Gate closes 6 pm sharp, no exceptions."*
+- **Implements:** `rules.r7_vertex_gate` · tests `TestClientRules` (17:59 vs 18:00 boundary).
+
+## R8 — Apex: rotate after any incident
+- **Encoded:** client == "Apex Chemicals" and the truck is the one that had an incident on an Apex run ⇒ `ROTATE_DIFFERENT` — it must not take the immediately next Apex dispatch.
+- **Sources:** `dispatcher_interview.txt:26` — *"If a truck has any issue on an Apex run … that same truck does not go back to Apex on the very next dispatch. Send a different vehicle at least once in between."*; in writing at `emails/thread_13_apex_rotation.txt:8` / `thread_14_apex_rotation.txt:8` — *"Please rotate vehicles after any incident."*
+- **Implements:** `rules.r8_apex_rotation` · tests `TestClientRules`.
+
+## R9 — Monsoon: east of Lucknow, quote ETA +20% upfront
+- **Encoded:** Jul–Sep AND destination east of Lucknow ⇒ quote `ceil(eta × 1.20)`; no standard SLA promise on those routes.
+- **Sources:** `dispatcher_interview.txt:32` — *"July to September, anything going east of Lucknow, add twenty percent to whatever time the computer says, minimum."*; in writing at `emails/thread_23_internal_monsoon.txt:8` — *"quote ETA with twenty percent padding over the computed number, and quote the padded number to the client upfront."*
+- **Encoding decisions:** "east of Lucknow" interpreted as the area code of dest hubs in {Gorakhpur, Varanasi, Patna, Kolkata}; this is our operational reading, documented.
+- **Implements:** `rules.r9_monsoon` · tests `TestClientRules::test_monsoon_east_pads_20pct`.
+
+## R-Orion — Orion Pharma: newest vehicle, 2020 or later
+- **Encoded:** client == "Orion Pharma" ⇒ candidates with `year >= 2020` only (checked on RC at the gate). Encoded inside `select.eligibility` (applies to replacement selection); a dedicated `r_orion` rule function is deferred (Phase F avoided a second home for the same logic).
+- **Sources:** `dispatcher_interview.txt:28` — *"their consignments always get the newest available vehicle, 2020 or later. Pharma audit requirement, they check the RC copy."*; enforcement observed at `emails/thread_17_orion_age.txt:8` and `thread_18_orion_age.txt:8` — *"Our audit SOP requires 2020 or later for all Orion consignments. Load was rejected at the gate."*
+- **Implements:** `select.eligibility` · tests `TestEligibility::test_orion_year_floor`.
+
+## Constants table (values, anchor, derivation)
+| Constant | Value | Anchor |
+|---|---|---|
+| `WINTER_MONTHS` | {1,2,10,11,12} | interview:14 "October to February" |
+| `HILL_MONTHS` | {1,2,11,12} | interview:18 "November to February" |
+| `MONSOON_MONTHS` | {7,8,9} | interview:32 / thread_23:8 "July to September" |
+| `SERVICE_INTERVAL_DAYS` | 90 | thread_22:6 "Service can wait till next quarter" ⇒ quarterly |
+| `OVERDUE_GRACE_DAYS` | 30 | interview:38 "more than 30 days past its due service date" |
+| `SHAKTI_SLA_HOURS` | 36 | interview:22 + thread_01/02:8 |
+| `VERTEX_GATE_HOUR` | 18 | interview:24 + thread_09/10:8 "Gate closes 6 pm sharp" |
+| `MONSOON_PAD` | 1.20 | interview:32 + thread_23:8 "twenty percent padding" |
+| `R5_WINDOW_KM` | 50 | interview:36 "within 50 kilometers" |
+| `ORION_MIN_YEAR` | 2020 | interview:28 + thread_17/18:8 |
+| `JUGAAD_DAYS` | 7 | interview:42 "seven day clock" |
+| `HILL_BRAKE_DAYS` | 30 | interview:18 "brake work in the last thirty days" |
+
+## Recognized rules — NOT yet encoded (deferred, with reasons)
+- **R10 — New drivers (<6 months) never solo on a night run.** `dispatcher_interview.txt:46` — *"New drivers, less than six months with us, never go solo on a night run … Six months of days and paired nights, then they earn the night solo."* **Reason deferred:** the current pipeline decides *breakdown replacement selection*, which never assigns a night run for these tickets; night-roster pairing is a different decision surface. We retain the roster's `joining_date` (unmasked) so this rule can be added to a driver-pairing phase without re-ingestion. Documented so we can cite it in the defense.
+- **Orion: "loads never wait at a hub overnight unrefrigerated."** `dispatcher_interview.txt:28`. **Reason deferred:** no overnight-unrefrigerated decision point exists in the replacement selection; noted as a future SLA-surface rule.
+
+## Verification summary (this scan, 2026-08-30)
+- All nine encoded rules (R1–R9) re-anchored to verbatim source lines above; two re-confirmed in writing via emails.
+- **Two honest deltas surfaced by the scan:** (1) Ghaziabad is our own extension of the NCR list (documented in R1); (2) "east of Lucknow" is our operational reading of a subjective region phrase (documented in R9). Both are stated as assumptions rather than hidden.
+- The R3 over-90-days interval is inferred from "next quarter" (thread_22), not a literal number anywhere — recorded, not hidden.
+
