@@ -15,6 +15,7 @@ from .identity import (build_vehicle_index, entity_report, normalize_reg,
                        resolve_vehicle)
 from .ingest import load_csv, load_tickets
 from .jsonl import write_jsonl
+from .masking import get_salt, mask_pii_columns, mask_text
 from .audit import write as write_audit
 
 # Fields every structurally valid ticket must have (non-null, non-empty).
@@ -64,11 +65,17 @@ def run(tickets_path="candidate_bundle/tickets.json",
         fleet_path="candidate_bundle/fleet_master.csv",
         drivers_path="candidate_bundle/drivers_roster.csv",
         report_path="reports/entity_resolution.md",
-        out_dir="outputs", audit_dir="audit", dry_run=False):
+        out_dir="outputs", audit_dir="audit", dry_run=False,
+        salt_path="state/pii_salt"):
     """Process the queue; return the run summary. Writes outputs unless dry_run."""
-    tickets = load_tickets(tickets_path)
-    driver_ids = {d["driver_id"] for d in load_csv(drivers_path)}
-    index, absorbed, conflicts = build_vehicle_index(load_csv(fleet_path))
+    salt = get_salt(salt_path)
+    tickets = [{k: (mask_text(v, salt) if isinstance(v, str) else v)
+                for k, v in ticket.items()}
+               for ticket in load_tickets(tickets_path)]
+    driver_ids = {d["driver_id"]
+                  for d in mask_pii_columns(load_csv(drivers_path), salt)}
+    index, absorbed, conflicts = build_vehicle_index(
+        mask_pii_columns(load_csv(fleet_path), salt))
 
     valid, broken = [], []
     unknown_regs, unknown_drivers = [], []
