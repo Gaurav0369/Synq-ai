@@ -9,12 +9,20 @@ import re
 import secrets
 from pathlib import Path
 
-# Order matters: specific shapes first, bare 10-digit phones last.
+# Order matters: specific shapes first, bare 10-digit phones and email last.
+# Broadened in I7b after a blind-spot audit (leading-0/landline phones, compact
+# Aadhaar, no-space DL, PAN, email). Over-masking is the safe side; under-
+# masking is the 50-point gate.
 PII_PATTERNS = (
     ("PHONE", re.compile(r"\+91[\s-]?\d{5}[\s-]?\d{5}")),
-    ("DL", re.compile(r"\b[A-Z]{2}\d{2}\s\d{9,11}\b")),
+    ("DL", re.compile(r"\b[A-Z]{2}\d{2}\s?\d{9,11}\b")),
     ("AADHAAR", re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b")),
+    ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
+    ("AADHAAR", re.compile(r"\b\d{12}\b")),
+    ("PHONE", re.compile(r"\b0[6-9]\d{8}\b")),
+    ("PHONE", re.compile(r"\b0\d{2}[\s-]?\d{6,8}\b")),
     ("PHONE", re.compile(r"\b[6-9]\d{9}\b")),
+    ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")),
 )
 
 # CSV columns that are PII carriers by name — masked whole, wherever they appear.

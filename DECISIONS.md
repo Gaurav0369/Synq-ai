@@ -94,3 +94,11 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** `llm.py` gains one prompt type; the rejection path must be tested; offline mode never maps (alias table only).
 - **Future:** extend mapping to value-level transforms (e.g., date formats) executed deterministically with parse-assert.
 
+## Amendment 4 — LLM-assisted PII shape mining (2026-08-30)
+- **Amends:** D4/D8 — the LLM gains a meta-level PII role.
+- **Decision:** when a new format is mapped (I21b), the same masked shape sample is also sent once to the LLM to propose **previously unseen PII shapes/columns** (e.g., an employee-id format). Proposals become new table-data patterns in the deterministic masker **only after they are verified to fire on the actual data**; the pattern set diff lands in the audit trail. Never per-record; always cached (D8); offline mode never calls it.
+- **Why:** patterns alone can never cover the unknown; the LLM contributes coverage at the *meta* level, keeping the run-time masker deterministic, fast, and byte-identical.
+- **Alternatives considered:** LLM masks each record (rejected — per-record cost, nondeterminism, PII exposure); deterministic-only patterns (safe, but blind to genuinely new shapes).
+- **Consequences:** one extra prompt type in `llm.py`; verification-before-adoption is mandatory so a hallucinated shape cannot over-mask or under-mask the pipeline.
+- **Future:** fold verified shapes back into `PII_PATTERNS` as data.
+
