@@ -26,7 +26,8 @@ PII_PATTERNS = (
 )
 
 # CSV columns that are PII carriers by name — masked whole, wherever they appear.
-PII_COLUMNS = ("name", "phone", "mobile", "contact", "dl_number", "aadhaar")
+PII_COLUMNS = ("name", "phone", "mobile", "contact", "dl_number", "aadhaar",
+               "mechanic", "employee")
 
 
 def _pseudonym(salt, kind, raw):

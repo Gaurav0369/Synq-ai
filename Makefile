@@ -25,10 +25,10 @@ rehearsal:
 	@echo "stub — implemented at I25 (full dress rehearsal)"
 
 llm-smoke:
-	@echo "stub — implemented at I8b (one live cached LLM call)"
+	@$(PY) -m meridian llm-smoke
 
 llm-cache-flush:
-	@echo "stub — implemented at I8b (clear state/llm_cache.sqlite)"
+	@$(PY) -m meridian llm-cache-flush
 
 secret-scan:
 	@echo "stub — implemented at I8b (grep tracked files for key patterns)"
