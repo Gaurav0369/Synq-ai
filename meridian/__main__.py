@@ -1,10 +1,8 @@
-"""CLI entry: python -m meridian run [--dry-run] [--tickets PATH].
-
-Verbs (approve, ask, explain) arrive with their phases — never earlier.
-"llm-smoke" / "llm-cache-flush" are the I8b manual-verification tools.
-"""
+"""CLI entry: python -m meridian run | approve | ask | explain | llm-smoke | llm-cache-flush."""
 import argparse
 import json
+import sys
+from pathlib import Path
 
 from .pipeline import run
 
@@ -67,6 +65,52 @@ def explain(ticket_id, tickets_path="candidate_bundle/tickets.json",
     return 0
 
 
+def approve_cli(args):
+    from .comms import approve_pending, load_pending
+    pending = load_pending(args.pending)
+    if not pending:
+        print("no pending messages")
+        return 0
+    # Non-interactive modes for tests / automation
+    if args.yes:
+        result = approve_pending(pending_path=args.pending, sent_path=args.sent,
+                                 db_path=args.db, approved_by=args.approved_by)
+        print(f"approved {result['approved']} messages")
+        return 0
+    if args.ticket:
+        result = approve_pending(pending_path=args.pending, sent_path=args.sent,
+                                 db_path=args.db, approved_by=args.approved_by,
+                                 approve_ids=[args.ticket])
+        print(f"approved {result['approved']} for {args.ticket}")
+        return 0
+    # Interactive
+    for draft in pending:
+        print(f"\n--- {draft['message_id']} ticket {draft['ticket_id']} to {draft['recipient']} ---")
+        print(draft["body"][:400])
+        print(f"citations: {draft.get('citations',[])}")
+        try:
+            ans = input("Approve? [y/N/q]: ").strip().lower()
+        except EOFError:
+            ans = "n"
+        if ans == "q":
+            break
+        if ans == "y":
+            approve_pending(pending_path=args.pending, sent_path=args.sent,
+                            db_path=args.db, approved_by=args.approved_by,
+                            approve_ids=[draft["ticket_id"]])
+            print("approved")
+        else:
+            print("declined (stays pending)")
+    return 0
+
+
+def ask_cli(question):
+    from .ask import ask
+    answer = ask(question)
+    print(json.dumps(answer, indent=2, sort_keys=True))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="meridian", description="Meridian breakdown-to-resolution pipeline"
@@ -81,6 +125,15 @@ def main(argv=None):
     sub.add_parser("llm-cache-flush", help="clear the on-disk LLM cache")
     expl_p = sub.add_parser("explain", help="print the rule decision trace for a ticket")
     expl_p.add_argument("ticket_id", help="TKT-xxxx")
+    appr_p = sub.add_parser("approve", help="approve pending comms (human gate)")
+    appr_p.add_argument("--pending", default="outputs/comms_pending.jsonl", help="pending path")
+    appr_p.add_argument("--sent", default="outputs/comms_sent.jsonl", help="sent path")
+    appr_p.add_argument("--db", default="state/state.db", help="state db")
+    appr_p.add_argument("--approved-by", default="operator", help="approver name")
+    appr_p.add_argument("--yes", action="store_true", help="approve all without prompt")
+    appr_p.add_argument("--ticket", help="approve single ticket id")
+    ask_p = sub.add_parser("ask", help="ask a question over the store (grounded)")
+    ask_p.add_argument("question", nargs="+", help="question text")
     args = parser.parse_args(argv)
 
     if args.command == "run":
@@ -92,6 +145,10 @@ def main(argv=None):
         return cache_flush()
     elif args.command == "explain":
         return explain(args.ticket_id)
+    elif args.command == "approve":
+        return approve_cli(args)
+    elif args.command == "ask":
+        return ask_cli(" ".join(args.question))
 
 
 if __name__ == "__main__":

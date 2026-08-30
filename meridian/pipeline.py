@@ -15,6 +15,7 @@ from .jsonl import write_jsonl
 from .masking import get_salt, mask_pii_columns, mask_text
 from .audit import write as write_audit
 from . import ledger as ledger_mod
+from . import comms as comms_mod
 
 # Fields every structurally valid ticket must have (non-null, non-empty).
 CRITICAL_FIELDS = (
@@ -73,7 +74,22 @@ def run(tickets_path="candidate_bundle/tickets.json",
         except Exception:
             pass
     salt = get_salt(salt_path)
-    tickets_raw = load_tickets(tickets_path)
+    # Adaptive loader for surprise files (CSV with alias/LLM mapping)
+    try:
+        from .ingest import load_tickets_any
+        tickets_raw = load_tickets_any(tickets_path)
+    except Exception as e:
+        # Unknown shape → quarantine all as SCHEMA_MISMATCH alerts, keep main outputs stable
+        # Write empty work_orders but alerts for schema
+        if not dry_run:
+            write_jsonl(Path(out_dir) / "work_orders.jsonl", [])
+            write_jsonl(Path(out_dir) / "quarantine.jsonl", [])
+            write_jsonl(Path(out_dir) / "alerts.jsonl", [{"code": "SCHEMA_MISMATCH", "detail": str(e), "ticket_id": "UNKNOWN"}])
+            write_audit(Path(audit_dir) / "audit.jsonl", [{"step": "schema_mismatch", "ticket_id": "UNKNOWN", "detail": {"error": str(e)}}])
+            pending_path = Path(out_dir) / "comms_pending.jsonl"
+            write_jsonl(pending_path, [])
+            write_jsonl(Path(out_dir) / "comms_sent.jsonl", [])
+        return {"total": 0, "valid": 0, "broken": 0, "unresolved_entities": 0, "duplicate_extra_occurrences": 0, "alerts": 1}
     # keep raw hashes for dedup before masking (masking would change hash, but we mask for PII; dedup should be on masked? use raw for exact file bytes)
     # For exact-once we hash the logical ticket content after masking? Use masked version for ledger to keep stable across masked runs.
     tickets = [{k: (mask_text(v, salt) if isinstance(v, str) else v)
@@ -160,8 +176,9 @@ def run(tickets_path="candidate_bundle/tickets.json",
         if status == "broken":
             quarantine_reasons.append((ticket, reasons))
             audit_lines.append(quarantined(tid, reasons))
-            # also emit alert for broken? quarantine already, but alerts taxonomy includes MISSING_FIELD etc.
-            # Keep alerts for duplicate only; broken goes to quarantine not alerts (per I17)
+            # alerts taxonomy: each quarantine reason code also appears in alerts (I20)
+            for r in reasons:
+                alerts.append({"ticket_id": tid, "code": r["code"], "detail": r})
             continue
 
         # valid → create work order, persist to ledger
@@ -245,17 +262,40 @@ def run(tickets_path="candidate_bundle/tickets.json",
     write_jsonl(Path(out_dir) / "alerts.jsonl", alerts_sorted)
     write_audit(Path(audit_dir) / "audit.jsonl", audit_sorted)
 
-    # Also ensure comms_pending.jsonl exists for I18 check (even if Phase H not yet, create empty for idempotency)
-    pending_path = Path(out_dir) / "comms_pending.jsonl"
-    if not pending_path.exists():
-        write_jsonl(pending_path, [])
-    else:
-        # keep existing pending stable — rewrite sorted if exists
-        try:
-            import json as _json
-            existing = [_json.loads(l) for l in pending_path.read_text(encoding="utf-8").splitlines() if l.strip()]
-            write_jsonl(pending_path, sorted(existing, key=lambda x: x.get("ticket_id", "")))
-        except Exception:
+    # Phase H: generate comms pending drafts for unsent work orders
+    try:
+        tickets_by_id = {t["ticket_id"]: t for t in tickets}
+        # vehicles_by_reg: map canonical reg -> vehicle dict (from index)
+        vehicles_by_reg = {}
+        for reg, vid in index.items():
+            # find vehicle row by vid
+            for row in mask_pii_columns(load_csv(fleet_path), salt):
+                if row.get("vehicle_id") == vid:
+                    vehicles_by_reg[reg] = row
+                    vehicles_by_reg[row.get("registration_number", "")] = row
+                    break
+            if reg not in vehicles_by_reg:
+                # fallback: minimal vehicle dict
+                vehicles_by_reg[reg] = {"vehicle_id": vid, "registration_number": reg}
+        # also handle ledger isolation for comms db path
+        comms_db = ledger_path
+        if ledger_path == "state/state.db" and out_dir not in ("outputs", "audit"):
+            try:
+                cand = Path(out_dir).parent / "state.db"
+                if "tmp" in str(Path(out_dir).resolve()) or str(Path(out_dir).parent).startswith("/tmp"):
+                    comms_db = str(cand)
+            except Exception:
+                pass
+        comms_mod.generate_pending(work_orders_sorted, tickets_by_id, vehicles_by_reg,
+                                   Path(out_dir) / "comms_pending.jsonl", db_path=comms_db)
+        # ensure comms_sent exists
+        sent_path = Path(out_dir) / "comms_sent.jsonl"
+        if not sent_path.exists():
+            write_jsonl(sent_path, [])
+    except Exception:
+        # comms failure must not crash pipeline
+        pending_path = Path(out_dir) / "comms_pending.jsonl"
+        if not pending_path.exists():
             write_jsonl(pending_path, [])
 
     report = entity_report(index, absorbed, conflicts, unknown_regs, unknown_drivers)

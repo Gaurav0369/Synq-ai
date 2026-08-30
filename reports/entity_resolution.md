@@ -22,5 +22,4 @@ Generated deterministically by the meridian pipeline — same inputs, same bytes
 - 18 orphan rows matched an identified row by canonical registration and were merged into it.
 
 ## Unknown entities
-- registration `hr??unknown` on TKT-9102 matches no fleet row
-- driver `DRV-999` on TKT-9102 matches no roster row
+- none
