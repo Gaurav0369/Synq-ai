@@ -1,0 +1,18 @@
+# Generated artifacts — reproducible from inputs, never committed
+outputs/
+audit/
+state/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets — only .env.example is tracked
+.env
+
+# Challenge inputs contain client PII — stay local, never in git
+candidate_bundle/
+
+# Internal strategy — stays local
+PLAN.md
