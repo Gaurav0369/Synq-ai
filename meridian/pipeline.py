@@ -1,11 +1,7 @@
-"""Breakdown-to-resolution pipeline — tracer + identity (Phases B–C: I1–I6).
+"""Tracer + identity + rules decision surface (Phases B–F).
 
-Load the queue, classify every record (structural then entity checks),
-quarantine broken records with reasons, resolve vehicle/driver identity
-against the fleet master and roster, emit exactly ONE work order for the
-first valid ticket, and write the entity resolution report. Rules,
-selection, and the exactly-once ledger thicken this slice in later phases —
-output shapes and the determinism guarantee never change.
+Libre notes (I9/I10) and the rules engine (Phase F) enrich the tracer output.
+The `explain` verb (I11) prints the full citable decision trace for a ticket.
 """
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +9,7 @@ from pathlib import Path
 from .audit import quarantined, work_order_created
 from .identity import (build_vehicle_index, entity_report, normalize_reg,
                        resolve_vehicle)
-from .ingest import load_csv, load_tickets
+from .ingest import load_csv, load_tickets, load_xlsx
 from .jsonl import write_jsonl
 from .masking import get_salt, mask_pii_columns, mask_text
 from .audit import write as write_audit
