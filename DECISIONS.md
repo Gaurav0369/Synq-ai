@@ -86,3 +86,11 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** the hosted model may change under us — irrelevant to determinism, because every model response is disk-cached (D8) and offline mode never calls it.
 - **Future:** paid id `muse-spark-1.2` is a one-line switch if quality ever demands it.
 
+## Amendment 3 — LLM-assisted schema mapping for unknown formats (2026-08-30)
+- **Amends:** D4 (LLM scope gains a fourth, meta-level use) and plan I21.
+- **Decision:** when an input file's shape survives the deterministic alias table, the LLM is asked to propose a **field mapping** from a masked shape sample (headers + one masked record). The proposal is validated against the real header keys, applied by deterministic code, and the mapped sample must pass validation — otherwise the file falls back to quarantine + `SCHEMA_MISMATCH` alert. Mappings are cached per D8: **one call per format, never per record**.
+- **Why:** "fast, clean adaptation is scored"; the LLM works at the meta level (shape, not data), so the data plane stays deterministic; the cache keeps re-runs byte-identical; validated mappings cannot hallucinate fields into the pipeline.
+- **Alternatives considered:** LLM rewrites every record (rejected — per-record nondeterminism, cost, PII exposure, exactly-once risk); deterministic-only quarantine (safe, but leaves scored adaptation on the table).
+- **Consequences:** `llm.py` gains one prompt type; the rejection path must be tested; offline mode never maps (alias table only).
+- **Future:** extend mapping to value-level transforms (e.g., date formats) executed deterministically with parse-assert.
+
