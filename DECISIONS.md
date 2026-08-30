@@ -79,3 +79,10 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** one small client instead of two adapters; swapping providers later means rewriting one module — acceptable and documented.
 - **Future:** if a second provider appears, reintroduce the adapter seam at that time.
 
+## Amendment 2 — free tier always (2026-08-30)
+- **Amends:** Amendment 1 (model choice).
+- **Decision:** the pipeline always uses the free model `muse-spark-1.2-contributor-free` (same `/zen/v1/responses` endpoint, same client).
+- **Why:** zero cost during the event; D8's no-PII-to-providers rule is what makes its trains-on-prompts terms safe for us.
+- **Consequences:** the hosted model may change under us — irrelevant to determinism, because every model response is disk-cached (D8) and offline mode never calls it.
+- **Future:** paid id `muse-spark-1.2` is a one-line switch if quality ever demands it.
+
