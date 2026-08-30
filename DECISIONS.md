@@ -72,3 +72,10 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** the cache shares `state/` with the ledger — deleting `state/` resets both, which is the intended semantics of "state survives between runs"; determinism never *depends* on the model (offline mode is byte-identical too).
 - **Future:** provider-side prompt caching can be added later purely for cost.
 
+## Amendment 1 — LLM provider locked (2026-08-30)
+- **Amends:** D4 (provider-agnostic adapters) and the plan's I8b test list.
+- **Decision:** OpenCode Zen is the only provider; model `muse-spark-1.2` (endpoint `https://opencode.ai/zen/v1/responses`, OpenAI Responses style); the `chat_completions` adapter is cut (YAGNI). Offline mode (`MERIDIAN_LLM_DISABLED=1`) is unchanged and stays the determinism backstop.
+- **Context:** the developer holds exactly one LLM credential (Zen); 2-hour budget; D8's cache/offline guarantees are provider-independent.
+- **Consequences:** one small client instead of two adapters; swapping providers later means rewriting one module — acceptable and documented.
+- **Future:** if a second provider appears, reintroduce the adapter seam at that time.
+
