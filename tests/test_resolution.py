@@ -29,9 +29,11 @@ class TestPipelineResolution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             run(tickets_path=BUNDLE_TICKETS, out_dir=f"{td}/out",
                 audit_dir=f"{td}/audit", report_path=f"{td}/report.md")
-            (wo,) = read_jsonl(Path(td) / "out" / "work_orders.jsonl")
-        self.assertEqual(wo["vehicle_reg"], "UP40IM3144")  # fleet-master stored form (MF-037)
-        self.assertEqual(set(wo["citations"]), {
+            wos = read_jsonl(Path(td) / "out" / "work_orders.jsonl")
+        self.assertEqual(len(wos), 30)
+        tkt27 = next(w for w in wos if w["ticket_id"] == "TKT-0027")
+        self.assertEqual(tkt27["vehicle_reg"], "UP40IM3144")  # fleet-master stored form (MF-037)
+        self.assertEqual(set(tkt27["citations"]), {
             "candidate_bundle/tickets.json#TKT-0027",
             "candidate_bundle/fleet_master.csv#MF-037",
         })
@@ -42,9 +44,10 @@ class TestPipelineResolution(unittest.TestCase):
                 audit_dir=f"{td}/audit", report_path=f"{td}/report.md")
             lines = read_jsonl(Path(td) / "audit" / "audit.jsonl")
         wo_lines = [l for l in lines if l["step"] == "work_order_created"]
-        self.assertEqual(len(wo_lines), 1)
-        self.assertEqual(wo_lines[0]["detail"]["vehicle_id"], "MF-037")
-        self.assertEqual(wo_lines[0]["detail"]["canonical_reg"], "UP40IM3144")
+        self.assertEqual(len(wo_lines), 30)
+        tkt27 = next(l for l in wo_lines if l["ticket_id"] == "TKT-0027")
+        self.assertEqual(tkt27["detail"]["vehicle_id"], "MF-037")
+        self.assertEqual(tkt27["detail"]["canonical_reg"], "UP40IM3144")
 
     def test_unknown_entities_demote_valid_tickets(self):
         synthetic = [{

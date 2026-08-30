@@ -65,7 +65,8 @@ class TestQuarantineRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             summary = run(tickets_path=BUNDLE_TICKETS,
                           out_dir=f"{td}/out", audit_dir=f"{td}/audit")
-        self.assertEqual(summary, {"total": 35, "valid": 33, "broken": 2,
+        # Phase G: valid is unique valid (30) after first-record-wins dedup
+        self.assertEqual(summary, {"total": 35, "valid": 30, "broken": 2,
                                    "unresolved_entities": 0,
                                    "duplicate_extra_occurrences": 3})
 

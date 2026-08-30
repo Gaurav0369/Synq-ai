@@ -102,6 +102,14 @@ Fields per AGENTS.md: Date · Decision · Context · Alternatives · Chosen · W
 - **Consequences:** one extra prompt type in `llm.py`; verification-before-adoption is mandatory so a hallucinated shape cannot over-mask or under-mask the pipeline.
 - **Future:** fold verified shapes back into `PII_PATTERNS` as data.
 
+## Amendment 5 — Groq primary, OpenCode Zen fallback (2026-08-30)
+- **Amends:** Amendments 1–2 (single-provider lock) and D4/D8 scope.
+- **Decision:** **Groq (`qwen/qwen3.8-27b` at `https://api.groq.com/openai/v1/chat/completions`, OpenAI chat/completions style) is the primary LLM; OpenCode Zen (`muse-spark-1.2-contributor-free` at `/responses`) remains as automatic fallback.** `MERIDIAN_LLM_PROVIDER=auto` (default) tries Groq then Zen; `groq`/`zen` force one. Both adapters live in `meridian/llm.py`; cache is per-model (`sha256(model+params+prompt)`) so re-runs stay byte-identical regardless of which provider served; `MERIDIAN_LLM_DISABLED=1` still short-circuits both. Env: `GROQ_API_KEY` (also accepts legacy `GROQ_KEY`), `GROQ_MODEL`, `GROQ_BASE_URL` + existing `MERIDIAN_LLM_*` for Zen.
+- **Context:** developer now holds both credentials; Groq + Qwen 3.8 27B is faster/cheaper for the context-layer uses (note classification residue, comms polish, schema mapping), while Zen preserves the free-tier story and offline-grade fallback.
+- **Alternatives considered:** replace Zen entirely (rejected — loses fallback diversity under Groq 429s); keep single-provider abstraction (insufficient — explicit fallback is scored as robustness); env-only provider swap without code fallback (breaks auto-failover).
+- **Consequences:** `llm.py` grows a second request builder (`build_request_groq`), second transport (`_http_transport_groq`), unified `parse_text` (handles `choices[].message.content` and `output[].content`), and ordered provider dispatch in `complete()`; `.env.example` documents both; `make llm-smoke` exercises the primary.
+- **Future:** add `GROQ_MODEL` pin per prompt-type if Qwen 3.8 latency vs quality needs tuning; provider health metric in audit.
+
 ---
 
 # Rulebook — R1..R9 + constants (source-verified 2026-08-30)
